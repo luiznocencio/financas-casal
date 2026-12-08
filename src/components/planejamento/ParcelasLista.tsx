@@ -15,6 +15,9 @@ export type CompraView = {
   faltam: number;
   quitada: boolean;
   txIds: string[];
+  // vencimento da fatura com a última parcela (dd/mm/aaaa); passado = quitada
+  ultimaVence?: string | null;
+  finalizada?: boolean;
 };
 
 export function ParcelasLista({ compras }: { compras: CompraView[] }) {
@@ -103,9 +106,11 @@ export function ParcelasLista({ compras }: { compras: CompraView[] }) {
                       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]">
                         <span>{c.cartaoNome}</span>
                         <span>· <Money centavos={c.valorParcelaCentavos} tamanho="sm" />/mês</span>
-                        {c.quitada
-                          ? <span className="text-[var(--positivo)]">· quitada</span>
-                          : <span className="text-[var(--alerta)]">· faltam {c.faltam}</span>}
+                        {c.finalizada
+                          ? <span className="text-[var(--positivo)]">· quitada{c.ultimaVence ? ` em ${c.ultimaVence}` : ""}</span>
+                          : c.quitada
+                            ? <span className="text-[var(--positivo)]">· última parcela{c.ultimaVence ? ` vence ${c.ultimaVence}` : ""}</span>
+                            : <span className="text-[var(--alerta)]">· faltam {c.faltam}</span>}
                       </div>
                     </div>
                   )}

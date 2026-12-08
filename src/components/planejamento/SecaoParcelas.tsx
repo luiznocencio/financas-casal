@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/Card";
 import { agruparParcelas, type TxParcela } from "@/lib/importacao/parcelas";
 import { ParcelasLista } from "./ParcelasLista";
 import { todas } from "@/lib/supabase/todas";
+import { vencimentoDaFatura } from "@/lib/financeiro/fatura";
 
 export async function SecaoParcelas() {
   const supabase = await createServerSupabase();
@@ -13,7 +14,7 @@ export async function SecaoParcelas() {
     todas((de, ate) => supabase.from("transactions")
       .select("id, grupo_parcela, card_id, descricao, valor_centavos, total_parcelas, parcela_n, invoice_id")
       .gt("total_parcelas", 1).not("card_id", "is", null).order("id").range(de, ate)),
-    supabase.from("cards").select("id, nome"),
+    supabase.from("cards").select("id, nome, dia_fechamento, dia_vencimento, dias_fechamento_antes"),
     supabase.from("invoices").select("id, competencia_ano, competencia_mes"),
   ]);
   const erro = txsRes.error ?? cardsRes.error ?? invoicesRes.error;
@@ -45,14 +46,29 @@ export async function SecaoParcelas() {
   // futura), a compra continua na lista.
   const idxHoje = ano * 12 + mes;
   const porId = new Map((txsRes.data ?? []).map((t) => [t.id, t]));
-  const finalizada = (c: (typeof compras)[number]) => {
-    if (!c.quitada) return false;
-    const comps = c.txIds.map((id) => {
+  const cartaoPorId = new Map((cardsRes.data ?? []).map((c) => [c.id, c]));
+  // fatura (competência) mais recente da compra = onde está a última parcela
+  const ultimaComp = (c: (typeof compras)[number]) => {
+    let melhor: { ano: number; mes: number } | null = null;
+    for (const id of c.txIds) {
       const inv = porId.get(id)?.invoice_id;
       const comp = inv ? compPorInvoice.get(inv) : null;
-      return comp ? comp.ano * 12 + comp.mes : null;
-    }).filter((x): x is number => x != null);
-    return comps.length > 0 && Math.max(...comps) < idxHoje;
+      if (comp && (!melhor || comp.ano * 12 + comp.mes > melhor.ano * 12 + melhor.mes)) melhor = comp;
+    }
+    return melhor;
+  };
+  const finalizada = (c: (typeof compras)[number]) => {
+    const u = c.quitada ? ultimaComp(c) : null;
+    return !!u && u.ano * 12 + u.mes < idxHoje;
+  };
+  const pad = (n: number) => String(n).padStart(2, "0");
+  // "quitada em 10/11/2026": vencimento da fatura que trouxe a última parcela
+  const ultimaVence = (c: (typeof compras)[number]) => {
+    const u = c.quitada ? ultimaComp(c) : null;
+    const card = cartaoPorId.get(c.cardId);
+    if (!u || !card) return null;
+    const v = vencimentoDaFatura(card, u);
+    return `${pad(v.dia)}/${pad(v.mes)}/${v.ano}`;
   };
   const visiveis = compras.filter((c) => !finalizada(c));
   const finalizadas = compras.filter(finalizada);
@@ -60,6 +76,7 @@ export async function SecaoParcelas() {
     chave: c.chave, descricao: c.descricao, cartaoNome: c.cartaoNome,
     valorParcelaCentavos: c.valorParcelaCentavos, total: c.total, ultima: c.ultima,
     faltam: c.faltam, quitada: c.quitada, txIds: c.txIds,
+    ultimaVence: ultimaVence(c), finalizada: finalizada(c),
   }));
 
   return (
