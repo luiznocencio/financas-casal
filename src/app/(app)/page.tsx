@@ -217,17 +217,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   }
   const porPessoa = Object.entries(faturaPorPessoa).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const totalFaturasMes = porPessoa.reduce((s, [, v]) => s + v, 0);
-  const comGasto = Object.entries(resumo.porCategoria).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  // categoria com orçamento aparece sempre, mesmo zerada no mês (ex.: começo do
-  // mês sem compra de mercado ainda) — some só se nem ela nem as subcategorias têm limite
-  const limitePorCat = new Map((budgetsRes.data ?? []).filter((b) => b.valor_centavos > 0).map((b) => [b.categoria_id, b.valor_centavos]));
-  const temGasto = (id: string) => comGasto.some(([c]) => c === id || catById.get(c)?.parent_id === id);
-  const zeradasComOrcamento: [string, number][] = [...limitePorCat.keys()]
-    .filter((id) => catById.has(id) && !temGasto(id))
-    .sort((a, b) => nomeCat(a).localeCompare(nomeCat(b), "pt-BR"))
-    .map((id) => [id, 0]);
-  const topCategorias = [...comGasto, ...zeradasComOrcamento];
-  const maiorCategoria = comGasto.length ? comGasto[0][1] : 0;
+  // só categorias que tiveram lançamento no mês
+  const topCategorias = Object.entries(resumo.porCategoria).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const maiorCategoria = topCategorias.length ? topCategorias[0][1] : 0;
 
   // Margem do mês: o que ENTRA − o que GASTO. Gasto = consumo do mês (cartão +
   // pix/conta) + contas a pagar pendentes. Dá a clareza de "quanto posso gastar".
@@ -290,7 +282,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     livre: centavosParaReais(Math.abs(ehPassado ? saldoRef : sobraReal)),
     gastoMesAnterior: gastoAnterior > 0 ? centavosParaReais(gastoAnterior) : null,
     gastoSubiu: gastoAnterior > 0 ? resumo.totalDespesas > gastoAnterior : null,
-    maiores: comGasto.slice(0, 2).map(([id, v]) => ({ nome: nomeCat(id), valor: centavosParaReais(v) })),
+    maiores: topCategorias.slice(0, 2).map(([id, v]) => ({ nome: nomeCat(id), valor: centavosParaReais(v) })),
     estouradas: orc.itens.filter((i) => i.estado === "estourou").sort((a, b) => b.excesso - a.excesso)
       .map((i) => ({ nome: nomeCat(i.categoria_id), excesso: centavosParaReais(i.excesso) })),
     vaoPassar: orc.itens.filter((i) => i.estado === "vai_estourar").sort((a, b) => b.excesso - a.excesso)
@@ -414,9 +406,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   className="-mx-2 flex flex-col gap-1.5 rounded-[var(--radius-sm)] px-2 py-1 transition-colors hover:bg-[var(--surface-2)]">
                   <div className="flex items-center justify-between gap-2 text-sm">
                     <CategoriaTag nome={nomeCat(id)} cor={corCat(id)} />
-                    {valor === 0 && limitePorCat.has(id)
-                      ? <span className="text-xs text-[var(--muted)]">nada ainda · orçamento <Money centavos={limitePorCat.get(id)!} tamanho="sm" /></span>
-                      : <Money centavos={valor} />}
+                    <Money centavos={valor} />
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-2)]">
                     <div
