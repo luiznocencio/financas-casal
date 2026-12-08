@@ -40,6 +40,28 @@ export async function SecaoParcelas() {
   const ativas = compras.filter((c) => !c.quitada);
   const restanteTotal = ativas.reduce((s, c) => s + c.valorParcelaCentavos * c.faltam, 0);
 
+  // finalizada = já chegou à última parcela E a fatura dela é de um mês que já
+  // passou. Enquanto a última parcela ainda está numa fatura deste mês (ou
+  // futura), a compra continua na lista.
+  const idxHoje = ano * 12 + mes;
+  const porId = new Map((txsRes.data ?? []).map((t) => [t.id, t]));
+  const finalizada = (c: (typeof compras)[number]) => {
+    if (!c.quitada) return false;
+    const comps = c.txIds.map((id) => {
+      const inv = porId.get(id)?.invoice_id;
+      const comp = inv ? compPorInvoice.get(inv) : null;
+      return comp ? comp.ano * 12 + comp.mes : null;
+    }).filter((x): x is number => x != null);
+    return comps.length > 0 && Math.max(...comps) < idxHoje;
+  };
+  const visiveis = compras.filter((c) => !finalizada(c));
+  const finalizadas = compras.filter(finalizada);
+  const paraView = (lista: typeof compras) => lista.map((c) => ({
+    chave: c.chave, descricao: c.descricao, cartaoNome: c.cartaoNome,
+    valorParcelaCentavos: c.valorParcelaCentavos, total: c.total, ultima: c.ultima,
+    faltam: c.faltam, quitada: c.quitada, txIds: c.txIds,
+  }));
+
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-[var(--muted)]">
@@ -57,16 +79,29 @@ export async function SecaoParcelas() {
         </div>
       </div>
 
-      {compras.length === 0 ? (
-        <Card><p className="text-sm text-[var(--muted)]">Nenhuma compra parcelada por enquanto. Elas aparecem aqui quando você importa uma fatura com parcelas (ex.: “3/12”) ou lança uma compra parcelada.</p></Card>
+      {visiveis.length === 0 ? (
+        <Card><p className="text-sm text-[var(--muted)]">
+          {finalizadas.length
+            ? "Nenhuma compra parcelada em andamento."
+            : "Nenhuma compra parcelada por enquanto. Elas aparecem aqui quando você importa uma fatura com parcelas (ex.: “3/12”) ou lança uma compra parcelada."}
+        </p></Card>
       ) : (
         <Card>
-          <ParcelasLista compras={compras.map((c) => ({
-            chave: c.chave, descricao: c.descricao, cartaoNome: c.cartaoNome,
-            valorParcelaCentavos: c.valorParcelaCentavos, total: c.total, ultima: c.ultima,
-            faltam: c.faltam, quitada: c.quitada, txIds: c.txIds,
-          }))} />
+          <ParcelasLista compras={paraView(visiveis)} />
         </Card>
+      )}
+
+      {/* finalizadas ficam escondidas, num bloco que abre se quiser conferir */}
+      {finalizadas.length > 0 && (
+        <details className="group rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+          <summary className="cursor-pointer list-none text-sm text-[var(--muted)]">
+            <span className="group-open:hidden">▸</span><span className="hidden group-open:inline">▾</span>{" "}
+            {finalizadas.length} compra{finalizadas.length === 1 ? "" : "s"} parcelada{finalizadas.length === 1 ? "" : "s"} já finalizada{finalizadas.length === 1 ? "" : "s"}
+          </summary>
+          <div className="mt-3">
+            <ParcelasLista compras={paraView(finalizadas)} />
+          </div>
+        </details>
       )}
     </div>
   );
